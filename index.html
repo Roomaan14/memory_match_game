@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Memory Match — EC2 Game</title>
+  <link href="https://fonts.googleapis.com/css2?family=Press+Start+2P&family=DM+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <style>
+    :root {
+      --bg: #0b0b1a;
+      --surface: #141428;
+      --border: #252545;
+      --neon: #39ff14;
+      --pink: #ff2d75;
+      --cyan: #00d4ff;
+      --yellow: #ffe600;
+      --text: #ccc;
+      --dim: #555;
+    }
+
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+
+    body {
+      font-family: 'DM Mono', monospace;
+      background: var(--bg);
+      color: var(--text);
+      min-height: 100vh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+
+    body::after {
+      content: '';
+      position: fixed;
+      inset: 0;
+      background: repeating-linear-gradient(0deg, transparent, transparent 2px, rgba(0,0,0,0.06) 2px, rgba(0,0,0,0.06) 4px);
+      pointer-events: none;
+      z-index: 9999;
+    }
+
+    header {
+      width: 100%;
+      padding: 1.2rem 2rem;
+      background: var(--surface);
+      border-bottom: 2px solid var(--neon);
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+
+    .logo {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 0.75rem;
+      color: var(--neon);
+      text-shadow: 0 0 12px rgba(57,255,20,0.5);
+    }
+
+    .server-badge {
+      font-size: 0.65rem;
+      color: var(--dim);
+      border: 1px solid var(--border);
+      padding: 0.3rem 0.6rem;
+      border-radius: 4px;
+    }
+
+    .server-badge span {
+      color: var(--neon);
+      animation: blink 1.5s infinite;
+    }
+
+    @keyframes blink {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.3; }
+    }
+
+    main {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 2rem 1rem;
+      width: 100%;
+      max-width: 600px;
+    }
+
+    h1 {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 1rem;
+      color: var(--pink);
+      text-shadow: 0 0 20px rgba(255,45,117,0.4);
+      margin-bottom: 1.5rem;
+      text-align: center;
+    }
+
+    .stats {
+      display: flex;
+      gap: 2rem;
+      margin-bottom: 1.5rem;
+      font-size: 0.85rem;
+    }
+
+    .stat-label { color: var(--dim); }
+
+    .stat-value {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 0.7rem;
+      color: var(--cyan);
+      margin-left: 0.4rem;
+    }
+
+    .board {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 12px;
+      width: 100%;
+      max-width: 420px;
+      perspective: 800px;
+    }
+
+    .card {
+      aspect-ratio: 1;
+      cursor: pointer;
+      position: relative;
+      transform-style: preserve-3d;
+      transition: transform 0.5s ease;
+    }
+
+    .card.flipped { transform: rotateY(180deg); }
+
+    .card.matched {
+      transform: rotateY(180deg);
+      pointer-events: none;
+    }
+
+    .card.matched .card-front {
+      border-color: var(--neon);
+      box-shadow: 0 0 20px rgba(57,255,20,0.25);
+    }
+
+    .card-face {
+      position: absolute;
+      inset: 0;
+      border-radius: 10px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      backface-visibility: hidden;
+      border: 2px solid var(--border);
+    }
+
+    .card-back {
+      background: var(--surface);
+      transition: border-color 0.2s, box-shadow 0.2s;
+    }
+
+    .card-back::before {
+      content: '?';
+      font-family: 'Press Start 2P', cursive;
+      font-size: 1.2rem;
+      color: var(--border);
+    }
+
+    .card:not(.flipped):not(.matched):hover .card-back {
+      border-color: var(--cyan);
+      box-shadow: 0 0 15px rgba(0,212,255,0.15);
+    }
+
+    .card-front {
+      background: linear-gradient(145deg, #1a1a35, #10102a);
+      transform: rotateY(180deg);
+      font-size: 2.4rem;
+      border-color: var(--pink);
+    }
+
+    .btn {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 0.6rem;
+      padding: 0.8rem 1.8rem;
+      border: 2px solid var(--neon);
+      background: transparent;
+      color: var(--neon);
+      cursor: pointer;
+      margin-top: 1.8rem;
+      transition: all 0.2s;
+      text-transform: uppercase;
+    }
+
+    .btn:hover {
+      background: var(--neon);
+      color: var(--bg);
+      box-shadow: 0 0 20px rgba(57,255,20,0.3);
+    }
+
+    .overlay {
+      display: none;
+      position: fixed;
+      inset: 0;
+      background: rgba(10,10,26,0.92);
+      z-index: 1000;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      animation: fadeIn 0.4s ease;
+    }
+
+    .overlay.visible { display: flex; }
+
+    @keyframes fadeIn {
+      from { opacity: 0; }
+      to { opacity: 1; }
+    }
+
+    .overlay h2 {
+      font-family: 'Press Start 2P', cursive;
+      font-size: 1.4rem;
+      color: var(--yellow);
+      text-shadow: 0 0 30px rgba(255,230,0,0.5);
+      margin-bottom: 1rem;
+    }
+
+    .overlay p {
+      color: var(--text);
+      font-size: 0.9rem;
+      margin-bottom: 0.4rem;
+    }
+
+    .overlay .btn { margin-top: 2rem; }
+
+    footer {
+      padding: 1.5rem;
+      text-align: center;
+      color: var(--dim);
+      font-size: 0.75rem;
+    }
+
+    footer a { color: var(--cyan); text-decoration: none; }
+
+    @media (max-width: 480px) {
+      .board { gap: 8px; max-width: 320px; }
+      .card-front { font-size: 1.8rem; }
+      h1 { font-size: 0.8rem; }
+      .stats { gap: 1rem; font-size: 0.75rem; }
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="logo">MEMORY MATCH</div>
+    <div class="server-badge"><span>&#9679;</span> Hosted on EC2</div>
+  </header>
+
+  <main>
+    <h1>Find All Pairs!</h1>
+
+    <div class="stats">
+      <div>
+        <span class="stat-label">Moves:</span>
+        <span class="stat-value" id="moves">0</span>
+      </div>
+      <div>
+        <span class="stat-label">Pairs:</span>
+        <span class="stat-value" id="pairs">0 / 8</span>
+      </div>
+      <div>
+        <span class="stat-label">Time:</span>
+        <span class="stat-value" id="timer">0s</span>
+      </div>
+    </div>
+
+    <div class="board" id="board"></div>
+
+    <button class="btn" onclick="initGame()">New Game</button>
+  </main>
+
+  <div class="overlay" id="overlay">
+    <h2>YOU WIN!</h2>
+    <p>Moves: <span id="final-moves"></span></p>
+    <p>Time: <span id="final-time"></span></p>
+    <button class="btn" onclick="closeOverlay()">Play Again</button>
+  </div>
+
+  <footer>
+    &copy; 2026 &mdash; A simple game to practice <a href="#">EC2 deployment</a>
+  </footer>
+
+  <script>
+    const EMOJIS = [
+      '&#x1F680;','&#x1F3AE;','&#x1F47E;','&#x1F916;',
+      '&#x1F6F8;','&#x1F319;','&#x26A1;','&#x1F52E;',
+      '&#x1F3AF;','&#x1F48E;','&#x1F9E9;','&#x1F579;',
+      '&#x1F300;','&#x1FA90;','&#x1F525;','&#x1F47D;'
+    ];
+
+    let cards = [];
+    let flippedCards = [];
+    let matchedCount = 0;
+    let moves = 0;
+    let timerInterval = null;
+    let seconds = 0;
+    let locked = false;
+
+    function shuffle(arr) {
+      for (let i = arr.length - 1; i > 0; i--) {
+        const j = Math.floor(Math.random() * (i + 1));
+        [arr[i], arr[j]] = [arr[j], arr[i]];
+      }
+      return arr;
+    }
+
+    function initGame() {
+      const picked = shuffle([...EMOJIS]).slice(0, 8);
+      const deck = shuffle([...picked, ...picked]);
+
+      matchedCount = 0;
+      moves = 0;
+      seconds = 0;
+      flippedCards = [];
+      locked = false;
+
+      document.getElementById('moves').textContent = '0';
+      document.getElementById('pairs').textContent = '0 / 8';
+      document.getElementById('timer').textContent = '0s';
+
+      clearInterval(timerInterval);
+      timerInterval = null;
+
+      const board = document.getElementById('board');
+      board.innerHTML = '';
+
+      deck.forEach(function(emoji, i) {
+        const card = document.createElement('div');
+        card.className = 'card';
+        card.dataset.emoji = emoji;
+        card.dataset.index = i;
+        card.innerHTML =
+          '<div class="card-face card-back"></div>' +
+          '<div class="card-face card-front">' + emoji + '</div>';
+        card.addEventListener('click', function() { flipCard(card); });
+        board.appendChild(card);
+      });
+
+      cards = document.querySelectorAll('.card');
+    }
+
+    function startTimer() {
+      if (timerInterval) return;
+      timerInterval = setInterval(function() {
+        seconds++;
+        document.getElementById('timer').textContent = seconds + 's';
+      }, 1000);
+    }
+
+    function flipCard(card) {
+      if (locked) return;
+      if (card.classList.contains('flipped') || card.classList.contains('matched')) return;
+      if (flippedCards.length >= 2) return;
+
+      startTimer();
+      card.classList.add('flipped');
+      flippedCards.push(card);
+
+      if (flippedCards.length === 2) {
+        moves++;
+        document.getElementById('moves').textContent = moves;
+        checkMatch();
+      }
+    }
+
+    function checkMatch() {
+      var a = flippedCards[0];
+      var b = flippedCards[1];
+      var isMatch = a.dataset.emoji === b.dataset.emoji;
+
+      if (isMatch) {
+        a.classList.add('matched');
+        b.classList.add('matched');
+        matchedCount++;
+        document.getElementById('pairs').textContent = matchedCount + ' / 8';
+        flippedCards = [];
+
+        if (matchedCount === 8) {
+          clearInterval(timerInterval);
+          setTimeout(showWin, 600);
+        }
+      } else {
+        locked = true;
+        setTimeout(function() {
+          a.classList.remove('flipped');
+          b.classList.remove('flipped');
+          flippedCards = [];
+          locked = false;
+        }, 800);
+      }
+    }
+
+    function showWin() {
+      document.getElementById('final-moves').textContent = moves;
+      document.getElementById('final-time').textContent = seconds + 's';
+      document.getElementById('overlay').classList.add('visible');
+    }
+
+    function closeOverlay() {
+      document.getElementById('overlay').classList.remove('visible');
+      initGame();
+    }
+
+    initGame();
+  </script>
+</body>
+</html>
